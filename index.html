@@ -138,7 +138,6 @@
         <input type="range" id="zoom" hidden style="width:100%;margin:2px 0 8px">
         <div class="baris" style="margin-bottom:8px">
           <button class="abu kecil" id="senter" hidden>Senter</button>
-          <button class="abu kecil" id="btnSelesaiCari">Selesai, tidak ketemu</button>
         </div>
       </div>
       <input type="text" id="scan" inputmode="none" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Arahkan barcode scanner, kursor di sini">
@@ -725,11 +724,12 @@ function sesiHabis() {
 }
 
 function terapkan(r, lanjut) {
+  S.auditor = (r.peran === 'AUDITOR');   // peran dari server; server tetap memeriksa ulang di setiap permintaan
   var tabel = r.kunci.map(function (k) { return [k[0], k[1] ? 'TOKEN' : 'PENUH', r.gl[k[2]], k[3], '']; });
   S.indeks = indeksDariTabel(tabel);
   S.baris = {}; S.urut = [];
   r.baris.forEach(function (b) {
-    S.baris[b[0]] = { nama: b[1], asli: b[2], status: b[3], alasan: b[4], tgl: b[5] || '', kat: b[6] || '', demo: KATEGORI_DEMO.test(b[6] || ''), kode: b[7] || '' }; S.urut.push(b[0]);
+    S.baris[b[0]] = { nama: b[1], asli: b[2], status: b[3], alasan: b[4], tgl: b[5] || '', kat: b[6] || '', demo: !!S.auditor && KATEGORI_DEMO.test(b[6] || '')   /* petugas biasa: unit demo juga wajib di-scan */, kode: b[7] || '' }; S.urut.push(b[0]);
   });
   S.antrean = ls('op_antrean_' + S.gudang) || [];
   // scan yang belum terkirim tetap dianggap terscan di layar
@@ -760,7 +760,7 @@ function terapkan(r, lanjut) {
 
 function mulai(offline) {
   $('login').hidden = true; $('utama').hidden = false;
-  $('judul').textContent = S.gudang; $('petugasInfo').textContent = 'Akun: ' + S.user + (offline ? ' (offline, data tersimpan)' : '');
+  $('judul').textContent = S.gudang; $('petugasInfo').textContent = 'Akun: ' + S.user + (S.auditor ? ' (AUDITOR)' : '') + (offline ? ' (offline, data tersimpan)' : '');
   gantiTab('tScan'); render(); statusSinkron();
   $('hasil').className = ''; $('hasil').textContent = 'Siap scan';
   $('scan').focus(); jagaLayar();
@@ -798,6 +798,9 @@ function render() {
   $('nCatatan').textContent = S.catatan.length ? '(' + S.catatan.length + ')' : '';
   document.querySelector('.tabs [data-tab="tDemo"]').hidden = d.total === 0;
   document.querySelector('.tabs [data-tab="tHitung"]').hidden = S.urutHitung.length === 0;
+  document.querySelector('.tabs [data-tab="tManual"]').hidden = !S.auditor;   // cek manual: hanya auditor
+  $('btnJenisImei').hidden = !S.auditor; $('btnJenisTanpa').hidden = !S.auditor;   // hitung ber-IMEI/SN: hanya auditor
+  if (!S.auditor && $('jenisHitung').value !== 'TANPA_IMEI') $('jenisHitung').value = 'TANPA_IMEI';
   renderBelum(); renderDemo(); renderManual(); renderCatatan(); renderRiwayat();
   renderRingkasHitung(); if ($('tHitung').hidden) renderHitung();
 }
@@ -824,11 +827,11 @@ function renderBelum() {
     if (it.demo) { demoBelum++; continue; }
     if (q && (it.nama + ' ' + infoBaris(it)).toUpperCase().indexOf(q) < 0) continue;
     total++;
-    if (n < 150) { ul.appendChild(item(it.nama, infoBaris(it), tombol('Cek manual', (function (x) { return function () { bukaModal(x); }; })(b)))); n++; }
+    if (n < 150) { ul.appendChild(item(it.nama, infoBaris(it), S.auditor ? tombol('Cek manual', (function (x) { return function () { bukaModal(x); }; })(b)) : null)); n++; }
   }
   $('infoBelum').textContent = total + ' barang belum ditemukan' + (total > n ? ' (menampilkan ' + n + ', pakai pencarian)' : '') +
     (demoBelum ? '  |  ' + demoBelum + ' unit demo ada di tab Demo' : '') +
-    (total ? '  |  Belum ketemu? Scan unitnya, atau hitung per model di tab Hitung (wajib alasan).' : '');
+    (total ? (S.auditor ? '  |  Belum ketemu? Cek fisik, lalu Cek manual (wajib alasan) atau hitung per model di tab Hitung.' : '  |  Semua unit wajib di-scan. Yang tidak ketemu akan dicek langsung oleh auditor.') : '');
 }
 
 function daftarDemoTampil() {
@@ -1256,7 +1259,7 @@ function manual(b, centang, alasan) { return manualBanyak([b], centang, alasan);
    Perangkat tanpa BarcodeDetector (iPhone/Safari) memakai html5-qrcode, satu barcode per frame,
    dengan aturan pemilihan yang sama. Semua hasil masuk lewat proses(), jadi antrean, log, dan
    tampilan netral "TERCATAT" tidak berubah. */
-var WAKTU_CARI_MS = 5000;   // lama kamera mengumpulkan kode sebelum dianggap tidak ditemukan
+var WAKTU_CARI_MS = 4000;   // lama kamera mengumpulkan kode sebelum dianggap tidak ditemukan
 var BLOK_MS = 4000;         // kode yang baru diproses diabaikan selama ini (diperpanjang selama masih terlihat)
 var FORMAT_KAMERA = ['code_128', 'code_39', 'code_93', 'ean_13', 'ean_8', 'upc_a', 'upc_e', 'itf', 'qr_code', 'data_matrix'];
 
@@ -1453,12 +1456,6 @@ function stopKamera() {
   $('kameraBox').hidden = true; $('btnKamera').textContent = 'Nyalakan kamera';
 }
 
-/** Tombol "Selesai, tidak ketemu": akhiri pencarian sekarang tanpa menunggu waktu habis. */
-function selesaiCari() {
-  if (!K.sesi) { toast('Belum ada kode terbaca. Arahkan kamera ke barcode dulu.'); return; }
-  akhiriSesi(null);
-}
-
 /* ---- foto barcode (cadangan): kamera bawaan HP, fokusnya lebih baik daripada kamera di browser */
 function gambarDariFile(file) {
   var dariBitmap = window.createImageBitmap ? createImageBitmap(file) : Promise.reject();
@@ -1524,7 +1521,6 @@ function init() {
   $('btnKeluar').onclick = keluar;
   $('btnSegarkan').onclick = segarkan;
   $('btnKamera').onclick = function () { kamAktif ? stopKamera() : startKamera(); };
-  $('btnSelesaiCari').onclick = selesaiCari;
   $('btnFoto').onclick = function () { $('fotoInput').click(); };
   $('fotoInput').onchange = function () { var f = this.files && this.files[0]; this.value = ''; fotoBarcode(f); };
   $('cari').oninput = renderBelum;
