@@ -729,7 +729,7 @@ function terapkan(r, lanjut) {
   S.indeks = indeksDariTabel(tabel);
   S.baris = {}; S.urut = [];
   r.baris.forEach(function (b) {
-    S.baris[b[0]] = { nama: b[1], asli: b[2], status: b[3], alasan: b[4], tgl: b[5] || '', kat: b[6] || '', demo: !!S.auditor && KATEGORI_DEMO.test(b[6] || '')   /* petugas biasa: unit demo juga wajib di-scan */, kode: b[7] || '' }; S.urut.push(b[0]);
+    S.baris[b[0]] = { nama: b[1], asli: b[2], status: b[3], alasan: b[4], tgl: b[5] || '', kat: b[6] || '', demo: false   /* unit demo diperlakukan seperti unit lain: masuk Belum/Scan, tanpa tab Demo */, kode: b[7] || '' }; S.urut.push(b[0]);
   });
   S.antrean = ls('op_antrean_' + S.gudang) || [];
   // scan yang belum terkirim tetap dianggap terscan di layar
